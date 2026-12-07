@@ -1,6 +1,9 @@
 name: Automatic patched APK updates
 
 on:
+  push:
+    paths:
+      - .github/workflows/auto-build.yml
   workflow_dispatch:
   schedule:
     - cron: "17 */6 * * *"

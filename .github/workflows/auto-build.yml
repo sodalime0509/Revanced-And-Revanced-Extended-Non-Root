@@ -123,7 +123,8 @@ jobs:
   build:
     name: Build ${{ matrix.name }}
     needs: prepare
-    if: needs.prepare.outputs.build == 'true'
+    # Manual dispatch always builds all four apps, even when version checks find no changes.
+    if: needs.prepare.outputs.build == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -477,7 +478,8 @@ jobs:
   publish:
     name: Publish one combined release
     needs: [prepare, build]
-    if: needs.prepare.outputs.build == 'true'
+    # Publish only after a successful build; manual dispatch bypasses the version-change gate.
+    if: (needs.prepare.outputs.build == 'true' || github.event_name == 'workflow_dispatch') && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

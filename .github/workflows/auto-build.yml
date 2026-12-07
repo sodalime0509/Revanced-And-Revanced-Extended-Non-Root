@@ -228,70 +228,6 @@ jobs:
           from src import downloader, apkpure, session, flaresolverr, apkmirror, utils
           import time, zipfile
 
-          # Keep the browser identity returned by FlareSolverr in the same
-          # curl_cffi session used for APKMirror's final binary request.
-          original_solve = flaresolverr.solve
-          def solve_with_browser_identity(url, timeout=60):
-              result = original_solve(url, timeout=timeout)
-              if result and result.get("user_agent"):
-                  session.headers.update({"User-Agent": result["user_agent"]})
-              return result
-          flaresolverr.solve = solve_with_browser_identity
-
-          # FiorenMas' downloader sends the APKMirror download-page URL as
-          # Referer and reuses the Cloudflare cookies for the binary request.
-          original_cf_get = apkmirror._cf_get
-          apk_mirror_referer = {"url": "https://www.apkmirror.com/"}
-          def remember_apkmirror_page(url, **kwargs):
-              response = original_cf_get(url, **kwargs)
-              if "apkmirror.com" in url:
-                  apk_mirror_referer["url"] = url
-              return response
-          apkmirror._cf_get = remember_apkmirror_page
-
-          original_download_resource = downloader.download_resource
-          def download_resource_with_apkmirror_session(url, name=None):
-              if "apkmirror.com" not in url:
-                  return original_download_resource(url, name)
-              from pathlib import Path
-              import re
-              target = Path(name) if name else None
-              last_error = None
-              for attempt in range(1, 4):
-                  try:
-                      response = session.get(
-                          url, stream=True, timeout=180,
-                          headers={
-                              "Referer": apk_mirror_referer["url"],
-                              "Accept": "*/*",
-                          },
-                      )
-                      response.raise_for_status()
-                      if target is None:
-                          target = Path(utils.extract_filename(response, fallback_url=response.url))
-                      target.parent.mkdir(parents=True, exist_ok=True)
-                      with target.open("wb") as output:
-                          for chunk in response.iter_content(chunk_size=1024 * 64):
-                              if chunk:
-                                  output.write(chunk)
-                      with target.open("rb") as downloaded:
-                          if downloaded.read(4) not in (b"PK\\x03\\x04", b"PK\\x05\\x06"):
-                              raise RuntimeError("APKMirror returned non-archive content")
-                      logging.info("APKMirror binary downloaded with browser cookies and download-page Referer")
-                      return target
-                  except Exception as exc:
-                      last_error = exc
-                      target.unlink(missing_ok=True)
-                      logging.warning("APKMirror binary attempt %s/3 failed: %s", attempt, exc)
-                      if attempt < 3:
-                          try:
-                              original_cf_get(apk_mirror_referer["url"])
-                          except Exception as refresh_error:
-                              logging.warning("Could not refresh APKMirror browser session: %s", refresh_error)
-                          time.sleep(attempt * 2)
-              raise last_error
-          downloader.download_resource = download_resource_with_apkmirror_session
-
           original_apkpure_links = apkpure.get_download_links
           def instagram_single_variant(version, app_name, config):
               links = original_apkpure_links(version, app_name, config)
@@ -304,7 +240,7 @@ jobs:
           app, package, version = os.environ["APP"], os.environ["PACKAGE"], os.environ["VERSION"]
           configs = {
             "youtube":{"org":"google-inc","name":"youtube","type":"APK","arch":"universal","dpi":"nodpi","package":package,"version":""},
-            "reddit":{"org":"redditinc","name":"reddit","type":"BUNDLE","arch":"universal","dpi":"nodpi","package":package,"version":""},
+            "reddit":{"org":"redditinc","name":"reddit","type":"BUNDLE","arch":"arm64-v8a","dpi":"nodpi","package":package,"version":""},
             "photos":{"org":"google-inc","name":"photos","type":"BUNDLE","arch":"universal","dpi":"120-640dpi","package":package,"version":""},
             "instagram":{"org":"instagram","name":"instagram-instagram","type":"BUNDLE","arch":"arm64-v8a","dpi":"480-640dpi","package":package,"version":""}
 
@@ -319,7 +255,7 @@ jobs:
           for provider in ("apkmirror","apkpure","aptoide","uptodown","apkcombo","apkfab","androidapksbox"):
               logging.info("Attempting %s for %s version %s", provider, package, version)
               try:
-                  download_arch = "arm64-v8a" if app == "instagram" else "universal"
+                  download_arch = "arm64-v8a" if app in ("instagram", "reddit") else "universal"
                   result, resolved, candidates = downloader.download_platform(app, provider, "", "", arch=download_arch, override_version=version)
                   if result and result.is_file() and result.stat().st_size > 1_000_000:
                       if resolved != version:

@@ -91,22 +91,28 @@ jobs:
             new_tag="$(jq -r --arg a "$app" '.[$a].patch_tag' desired.json)"
             new_commit="$(jq -r --arg a "$app" '.[$a].patch_commit' desired.json)"
             old_version="$(jq -r --arg a "$app" '.[$a].app_version // empty' old-manifest.json)"
+            old_recommended="$(jq -r --arg a "$app" '.[$a].recommended_version // .[$a].app_version // empty' old-manifest.json)"
             old_tag="$(jq -r --arg a "$app" '.[$a].patch_tag // empty' old-manifest.json)"
             old_commit="$(jq -r --arg a "$app" '.[$a].patch_commit // empty' old-manifest.json)"
-            if [[ "$new_version" != "$old_version" || "$new_tag" != "$old_tag" || "$new_commit" != "$old_commit" ]]; then
-              BUILD=true
+
+            # Never replace an installed build with an older app version.
+            selected_version="$new_version"
+            if [[ -n "$old_version" ]]; then
+              selected_version="$(printf '%s\n' "$old_version" "$new_version" | sort -V | tail -n1)"
             fi
-            # Keep the last successfully published app version unless this app itself has a new compatible version.
-            selected_version="$old_version"
-            if [[ -z "$selected_version" || "$new_version" != "$old_version" ]]; then
-              selected_version="$new_version"
+            selected_recommended="$new_version"
+            if [[ -n "$old_recommended" ]]; then
+              selected_recommended="$(printf '%s\n' "$old_recommended" "$new_version" | sort -V | tail -n1)"
+            fi
+            if [[ -z "$old_version" || "$selected_version" != "$old_version" || "$new_tag" != "$old_tag" || "$new_commit" != "$old_commit" ]]; then
+              BUILD=true
             fi
             patch_name="$(jq -r --arg a "$app" '.[$a].patch_name' desired.json)"
             repo="$(jq -r --arg a "$app" '.[$a].patch_repo' desired.json)"
             tag="$new_tag"
             filename="${app}-${patch_name}-${tag}.apk"
             patch_commit="$(jq -r --arg a "$app" '.[$a].patch_commit' desired.json)"
-            MANIFEST="$(jq -c --arg a "$app" --arg version "$selected_version" --arg repo "$repo" --arg patch_name "$patch_name" --arg tag "$tag" --arg commit "$patch_commit" --arg filename "$filename"               '.[$a] = {app_version:$version,patch_repo:$repo,patch_name:$patch_name,patch_tag:$tag,patch_commit:$commit,filename:$filename}' <<< "$MANIFEST")"
+            MANIFEST="$(jq -c --arg a "$app" --arg version "$selected_version" --arg recommended "$selected_recommended" --arg repo "$repo" --arg patch_name "$patch_name" --arg tag "$tag" --arg commit "$patch_commit" --arg filename "$filename"               '.[$a] = {app_version:$version,recommended_version:$recommended,patch_repo:$repo,patch_name:$patch_name,patch_tag:$tag,patch_commit:$commit,filename:$filename}' <<< "$MANIFEST")"
           done
 
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
@@ -211,6 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "version=$(jq -r --arg a "$APP" '.[$a].app_version' <<< "$MANIFEST")" >> "$GITHUB_OUTPUT"
+          echo "recommended_version=$(jq -r --arg a "$APP" '.[$a].recommended_version // .[$a].app_version' <<< "$MANIFEST")" >> "$GITHUB_OUTPUT"
           echo "patches=$(jq -r --arg a "$APP" '.[$a].patch_repo' <<< "$MANIFEST")" >> "$GITHUB_OUTPUT"
           echo "filename=$(jq -r --arg a "$APP" '.[$a].filename' <<< "$MANIFEST")" >> "$GITHUB_OUTPUT"
           echo "patch_tag=$(jq -r --arg a "$APP" '.[$a].patch_tag' <<< "$MANIFEST")" >> "$GITHUB_OUTPUT"
@@ -233,6 +240,7 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           APP: ${{ matrix.name }}
           VERSION: ${{ steps.selected.outputs.version }}
+          RECOMMENDED_VERSION: ${{ steps.selected.outputs.recommended_version }}
           PATCHES: ${{ steps.selected.outputs.patches }}
           MORPHE_JAR: ${{ env.MORPHE_JAR }}
           GH_TOKEN: ${{ github.token }}
@@ -313,6 +321,7 @@ jobs:
               result.replace(target)
               metadata = {
                   "app_version": resolved,
+              "recommended_version": os.environ["RECOMMENDED_VERSION"],
                   "version_channel": channel,
                   "download_source": provider,
                   "package": package,
@@ -323,6 +332,8 @@ jobs:
               )
               with open(os.environ["GITHUB_ENV"], "a") as env:
                   env.write(f"INPUT_APK={target.resolve()}\n")
+              with open(os.environ["GITHUB_ENV"], "a") as env:
+                  env.write(f"APP_VERSION_CHANNEL={channel}\\n")
               print(f"Downloaded {channel} compatible version {resolved} from {provider}: {target}")
               print("Build metadata:", json.dumps(metadata, sort_keys=True))
 
@@ -418,17 +429,21 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APP: ${{ matrix.name }}
           OUTPUT_NAME: ${{ steps.selected.outputs.filename }}
+          RECOMMENDED_VERSION: ${{ steps.selected.outputs.recommended_version }}
         run: |
           set -euo pipefail
           for value in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [[ -z "${!value}" ]]; then echo "::error::Missing secret $value"; exit 1; fi
           done
           PATCH_ARGS=()
-          # Reddit app releases sometimes invalidate an individual patch fingerprint.
-          # Continue past that patch, but still require at least one successful patch.
-          if [[ "$APP" == "reddit" ]]; then
+          VERSION_CHANNEL="$(jq -r '.version_channel' "output/$APP-build-metadata.json")"
+          # No --force: Morphe's default version gate skips patches not compatible
+          # with the exact APK version. Experimental builds also skip fingerprint
+          # failures and continue with the remaining compatible patches.
+          if [[ "$VERSION_CHANNEL" == "experimental" || "$APP" == "reddit" ]]; then
             PATCH_ARGS+=(--continue-on-error)
           fi
+          echo "Patching $APP as $VERSION_CHANNEL; recommended version: $RECOMMENDED_VERSION"
           java -jar "$MORPHE_JAR" patch "${PATCH_ARGS[@]}" --patches "$PATCHES" --keystore signing.jks \
             --keystore-password "$KEYSTORE_PASSWORD" --keystore-entry-alias "$KEY_ALIAS" \
             --keystore-entry-password "$KEY_PASSWORD" --out "output/$OUTPUT_NAME" "$INPUT_APK" 2>&1 | tee patch.log
@@ -481,7 +496,8 @@ jobs:
               actual_version="$(jq -r '.app_version' "$metadata")"
               version_channel="$(jq -r '.version_channel' "$metadata")"
               download_source="$(jq -r '.download_source' "$metadata")"
-              MANIFEST="$(jq -c --arg app "$app" --arg version "$actual_version" --arg channel "$version_channel" --arg source "$download_source" '.[$app].app_version=$version | .[$app].version_channel=$channel | .[$app].download_source=$source' <<< "$MANIFEST")"
+              recommended_version="$(jq -r '.recommended_version // empty' "$metadata")"
+              MANIFEST="$(jq -c --arg app "$app" --arg version "$actual_version" --arg recommended "$recommended_version" --arg channel "$version_channel" --arg source "$download_source" '.[$app].app_version=$version | .[$app].recommended_version=$recommended | .[$app].version_channel=$channel | .[$app].download_source=$source' <<< "$MANIFEST")"
           done
           echo "$MANIFEST" | jq . > dist/build-manifest.json
           rm -f dist/*-build-metadata.json

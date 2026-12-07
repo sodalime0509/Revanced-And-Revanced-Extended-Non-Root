@@ -199,6 +199,7 @@ jobs:
           gh release download --repo MorpheApp/morphe-desktop --pattern '*-all.jar' --dir tools
           JAR="$(find tools -maxdepth 1 -name '*-all.jar' -print -quit)"
           test -n "$JAR"
+          JAR="$(realpath "$JAR")"
           echo "MORPHE_JAR=$JAR" >> "$GITHUB_ENV"
           java -jar "$JAR" --version
 

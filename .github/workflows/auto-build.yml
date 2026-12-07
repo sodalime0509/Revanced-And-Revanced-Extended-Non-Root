@@ -47,7 +47,7 @@ jobs:
             "youtube": {"package":"com.google.android.youtube","repo":"https://github.com/MorpheApp/morphe-patches"},
             "reddit": {"package":"com.reddit.frontpage","repo":"https://github.com/MorpheApp/morphe-patches"},
             "photos": {"package":"com.google.android.apps.photos","repo":"https://github.com/rushiranpise/morphe-patches"},
-            "instagram": {"package":"com.instagram.android","repo":"https://github.com/SysAdminDoc/HushGram"},
+            "instagram": {"package":"com.instagram.android","repo":"https://github.com/SysAdminDoc/HushGram"}
 
           }
           JSON
@@ -306,7 +306,7 @@ jobs:
             "youtube":{"org":"google-inc","name":"youtube","type":"APK","arch":"universal","dpi":"nodpi","package":package,"version":""},
             "reddit":{"org":"redditinc","name":"reddit","type":"BUNDLE","arch":"universal","dpi":"nodpi","package":package,"version":""},
             "photos":{"org":"google-inc","name":"photos","type":"BUNDLE","arch":"universal","dpi":"120-640dpi","package":package,"version":""},
-            "instagram":{"org":"instagram","name":"instagram-instagram","type":"BUNDLE","arch":"arm64-v8a","dpi":"480-640dpi","package":package,"version":""},
+            "instagram":{"org":"instagram","name":"instagram-instagram","type":"BUNDLE","arch":"arm64-v8a","dpi":"480-640dpi","package":package,"version":""}
 
           }
           if app not in configs or configs[app]["package"] != package:

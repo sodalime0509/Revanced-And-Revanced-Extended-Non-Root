@@ -121,8 +121,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
+      trawl:
+        image: ghcr.io/germondai/trawl:1.13.0
+        ports:
+          - 8193:8191
+        env:
+          SESSION_CACHE_DRIVER: memory
+          BROWSER_POOL_SIZE: 1
+          MCP_ENABLED: "false"
+        options: --shm-size=1gb
       flaresolverr:
-        image: ghcr.io/flaresolverr/flaresolverr:latest
+        image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
         ports:
           - 8192:8191
         options: --shm-size=1gb
@@ -162,6 +171,17 @@ jobs:
           test -f downloader-upstream/src/downloader.py
           echo "UPSTREAM_DOWNLOADER=$GITHUB_WORKSPACE/downloader-upstream" >> "$GITHUB_ENV"
 
+      - name: Wait for Trawl
+        run: |
+          for i in $(seq 1 36); do
+            if curl --fail --silent http://localhost:8193/health | jq -e '.status == "ok"' >/dev/null; then
+              echo "Trawl is ready."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Trawl did not become ready."
+          exit 1
       - name: Wait for FlareSolverr
         run: |
           for i in $(seq 1 30); do
@@ -214,6 +234,7 @@ jobs:
           VERSION: ${{ steps.selected.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          TRAWL_URL: http://localhost:8193
           FLARESOLVERR_URL: http://localhost:8192/v1
         run: |
           set -euo pipefail

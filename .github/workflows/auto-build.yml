@@ -423,7 +423,13 @@ jobs:
           for value in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [[ -z "${!value}" ]]; then echo "::error::Missing secret $value"; exit 1; fi
           done
-          java -jar "$MORPHE_JAR" patch --patches "$PATCHES" --keystore signing.jks \
+          PATCH_ARGS=()
+          # Reddit app releases sometimes invalidate an individual patch fingerprint.
+          # Continue past that patch, but still require at least one successful patch.
+          if [[ "$APP" == "reddit" ]]; then
+            PATCH_ARGS+=(--continue-on-error)
+          fi
+          java -jar "$MORPHE_JAR" patch "${PATCH_ARGS[@]}" --patches "$PATCHES" --keystore signing.jks \
             --keystore-password "$KEYSTORE_PASSWORD" --keystore-entry-alias "$KEY_ALIAS" \
             --keystore-entry-password "$KEY_PASSWORD" --out "output/$OUTPUT_NAME" "$INPUT_APK" 2>&1 | tee patch.log
           applied="$(sed -nE 's/.*Applying ([0-9]+) patches.*/\1/p' patch.log | tail -n1)"

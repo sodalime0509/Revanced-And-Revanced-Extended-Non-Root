@@ -8,7 +8,7 @@ Automated, non-root patched APK builds for four Android apps. Builds are signed 
 |---|---|---|
 | YouTube | [Morphe](https://github.com/MorpheApp/morphe-patches) | Requires [MicroG RE](https://github.com/MorpheApp/MicroG-RE) for non-root use |
 | Reddit | [Morphe](https://github.com/MorpheApp/morphe-patches) | ARM64 build |
-| Google Photos | [Morphe community patches](https://github.com/rushiranpise/morphe-patches) | Requires [MicroG RE](https://github.com/MorpheApp/MicroG-RE) where applicable |
+| Google Photos | [Doom's Morphe patches](https://github.com/rushiranpise/morphe-patches) | Requires [MicroG RE](https://github.com/MorpheApp/MicroG-RE) where applicable |
 | Instagram | [HushGram](https://github.com/SysAdminDoc/HushGram) | Paid/Plus feature-unlock patches are excluded |
 
 ## Download

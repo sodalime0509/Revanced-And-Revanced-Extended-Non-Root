@@ -1,8 +1,6 @@
 name: 2. Check new patch
 permissions: write-all
 on:
-  schedule:
-    - cron: "0 9 * * *"
   workflow_dispatch:
 
 jobs:
